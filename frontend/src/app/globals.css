@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  --vb-primary: #0a66c2;
+  --vb-primary-hover: #004182;
+  --vb-navy: #172b4d;
+  --vb-navy-hover: #1e3761;
+  --vb-navy-active: #0f203d;
+  --vb-bg: #f3f6f8;
+  --vb-card: #ffffff;
+  --vb-border: #e2e8f0;
+  --vb-border-subtle: #edf1f5;
+  --vb-text-main: #191919;
+  --vb-text-secondary: #666666;
+  --vb-text-muted: #8c95a3;
+  --vb-positive: #26865b;
+  --vb-warning: #d69e36;
+  --vb-negative: #c74747;
+}
+
+@theme inline {
+  --color-background: var(--vb-bg);
+  --color-foreground: var(--vb-text-main);
+  --color-primary: var(--vb-primary);
+  --color-navy: var(--vb-navy);
+  --color-positive: var(--vb-positive);
+  --color-warning: var(--vb-warning);
+  --color-negative: var(--vb-negative);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--vb-bg);
+  color: var(--vb-text-main);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle enterprise scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
