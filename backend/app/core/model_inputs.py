@@ -45,6 +45,7 @@ class NormalizedStartupInputs:
     unknown_inputs: list[str] = field(default_factory=list)
     assumptions_register: list[dict[str, Any]] = field(default_factory=list)
     cost_breakdown_items: list[dict[str, Any]] = field(default_factory=list)
+    ledger_entries: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _read_num(
@@ -55,6 +56,8 @@ def _read_num(
     missing_list: list[str],
     unknown_list: list[str],
     assumptions: list[dict[str, Any]],
+    ledger: list[dict[str, Any]],
+    unit: str = "₹",
     required: bool = True,
 ) -> float | None:
     if key in overrides and overrides[key] is not None:
@@ -68,6 +71,20 @@ def _read_num(
                 "note": "Adjusted via interactive sensitivity controls.",
             }
         )
+        ledger.append(
+            {
+                "variable_key": key,
+                "label": label,
+                "value_display": f"{val:,.2f}".rstrip("0").rstrip("."),
+                "numeric_value": val,
+                "unit": unit,
+                "info_status": "USER-PROVIDED",
+                "method": "Interactive sensitivity override",
+                "source_name": "User Override",
+                "key_assumptions": "Sensitivity simulation test value.",
+                "confidence": "Medium",
+            }
+        )
         return val
 
     entry = answers.get(key)
@@ -75,10 +92,24 @@ def _read_num(
         if required:
             missing_list.append(label)
         return None
-    if entry.get("is_unknown"):
+    if entry.get("is_unknown") or entry.get("status") == "UNKNOWN":
         unknown_list.append(label)
         if required:
             missing_list.append(f"{label} (marked unknown)")
+        ledger.append(
+            {
+                "variable_key": key,
+                "label": label,
+                "value_display": "Unknown",
+                "numeric_value": None,
+                "unit": unit,
+                "info_status": "UNKNOWN",
+                "method": "Marked unknown by user",
+                "source_name": "",
+                "key_assumptions": "Insufficient information available.",
+                "confidence": "Insufficient",
+            }
+        )
         return None
     raw = entry.get("value")
     if raw is None or raw == "":
@@ -86,11 +117,38 @@ def _read_num(
             missing_list.append(label)
         return None
     try:
-        return float(raw)
+        num = float(raw)
     except (TypeError, ValueError):
         if required:
             missing_list.append(label)
         return None
+
+    info_status = entry.get("status") or "USER-PROVIDED"
+    if info_status == "AI-ESTIMATED":
+        assumptions.append(
+            {
+                "variable": key,
+                "label": label,
+                "value": num,
+                "source": "AI-ESTIMATED",
+                "note": entry.get("note") or "Preliminary AI benchmark estimate requested during discovery.",
+            }
+        )
+    ledger.append(
+        {
+            "variable_key": key,
+            "label": label,
+            "value_display": f"{num:,.2f}".rstrip("0").rstrip("."),
+            "numeric_value": num,
+            "unit": unit,
+            "info_status": info_status,
+            "method": "Benchmark estimation" if info_status == "AI-ESTIMATED" else "Direct user input",
+            "source_name": entry.get("source_name") or ("VentureBoard Discovery Estimator" if info_status == "AI-ESTIMATED" else "Founder Input"),
+            "key_assumptions": entry.get("note") or ("Preliminary benchmark pending real quotes." if info_status == "AI-ESTIMATED" else "Provided directly by founder."),
+            "confidence": "Low" if info_status == "AI-ESTIMATED" else "High",
+        }
+    )
+    return num
 
 
 def extract_normalized_inputs(
@@ -105,8 +163,14 @@ def extract_normalized_inputs(
     unknown: list[str] = []
     assumptions: list[dict[str, Any]] = []
     cost_items: list[dict[str, Any]] = []
+    ledger: list[dict[str, Any]] = []
 
-    model = startup.business_model
+    classification = getattr(startup, "classification", None)
+    model = (
+        classification.primary_engine_model
+        if classification is not None and getattr(classification, "primary_engine_model", None)
+        else startup.business_model
+    )
     available_cap = (
         float(ov["available_capital_inr"])
         if ov.get("available_capital_inr") is not None
@@ -114,6 +178,21 @@ def extract_normalized_inputs(
     )
     if available_cap is None:
         missing.append("Available startup capital (₹)")
+    else:
+        ledger.append(
+            {
+                "variable_key": "available_capital_inr",
+                "label": "Available Startup Capital",
+                "value_display": f"₹{available_cap:,.0f}",
+                "numeric_value": available_cap,
+                "unit": "₹",
+                "info_status": "USER-PROVIDED",
+                "method": "Initial discovery budget",
+                "source_name": "Founder Input",
+                "key_assumptions": "Stated starting budget.",
+                "confidence": "High",
+            }
+        )
 
     norm = NormalizedStartupInputs(
         business_model=model,
@@ -125,33 +204,34 @@ def extract_normalized_inputs(
         unknown_inputs=unknown,
         assumptions_register=assumptions,
         cost_breakdown_items=cost_items,
+        ledger_entries=ledger,
     )
 
     if model in ("SaaS", "Subscription", "Licensing"):
         norm.unit_label = "subscriber-month"
         norm.selling_price_per_unit_inr = _read_num(
-            answers, ov, "subscription_price_inr", "Subscription price per month (₹)", missing, unknown, assumptions
+            answers, ov, "subscription_price_inr", "Subscription price per month (₹)", missing, unknown, assumptions, ledger
         )
         norm.monthly_volume_units = _read_num(
-            answers, ov, "expected_customers", "Expected paying customers", missing, unknown, assumptions
+            answers, ov, "expected_customers", "Expected paying customers", missing, unknown, assumptions, ledger
         )
         norm.monthly_new_customers = _read_num(
-            answers, ov, "monthly_new_customers", "Monthly new customers", missing, unknown, assumptions
+            answers, ov, "monthly_new_customers", "Monthly new customers", missing, unknown, assumptions, ledger
         )
         norm.monthly_churn_pct = _read_num(
-            answers, ov, "monthly_churn_pct", "Monthly churn rate (%)", missing, unknown, assumptions
+            answers, ov, "monthly_churn_pct", "Monthly churn rate (%)", missing, unknown, assumptions, ledger
         )
         hosting = _read_num(
-            answers, ov, "hosting_cost_monthly_inr", "Monthly hosting & API cost (₹)", missing, unknown, assumptions
+            answers, ov, "hosting_cost_monthly_inr", "Monthly hosting & API cost (₹)", missing, unknown, assumptions, ledger
         )
         dev_cost = _read_num(
-            answers, ov, "development_cost_upfront_inr", "Upfront development cost (₹)", missing, unknown, assumptions
+            answers, ov, "development_cost_upfront_inr", "Upfront development cost (₹)", missing, unknown, assumptions, ledger
         )
         marketing = _read_num(
-            answers, ov, "monthly_marketing_budget_inr", "Monthly marketing budget (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_marketing_budget_inr", "Monthly marketing budget (₹)", missing, unknown, assumptions, ledger
         )
         opex = _read_num(
-            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed operating expenses (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed operating expenses (₹)", missing, unknown, assumptions, ledger
         )
 
         norm.upfront_capex_inr = dev_cost
@@ -194,34 +274,34 @@ def extract_normalized_inputs(
     elif model == "Manufacturing":
         norm.unit_label = "unit"
         norm.selling_price_per_unit_inr = _read_num(
-            answers, ov, "selling_price_per_unit_inr", "Selling price per unit (₹)", missing, unknown, assumptions
+            answers, ov, "selling_price_per_unit_inr", "Selling price per unit (₹)", missing, unknown, assumptions, ledger
         )
         norm.monthly_volume_units = _read_num(
-            answers, ov, "expected_monthly_production", "Expected monthly production (units)", missing, unknown, assumptions
+            answers, ov, "expected_monthly_production", "Expected monthly production (units)", missing, unknown, assumptions, ledger
         )
         norm.production_capacity = _read_num(
-            answers, ov, "production_capacity", "Maximum monthly production capacity (units)", missing, unknown, assumptions
+            answers, ov, "production_capacity", "Maximum monthly production capacity (units)", missing, unknown, assumptions, ledger
         )
         machinery = _read_num(
-            answers, ov, "machinery_investment_inr", "Machinery & plant investment (₹)", missing, unknown, assumptions
+            answers, ov, "machinery_investment_inr", "Machinery & plant investment (₹)", missing, unknown, assumptions, ledger
         )
         raw_mat = _read_num(
-            answers, ov, "raw_material_cost_per_unit_inr", "Raw material cost per unit (₹)", missing, unknown, assumptions
+            answers, ov, "raw_material_cost_per_unit_inr", "Raw material cost per unit (₹)", missing, unknown, assumptions, ledger
         )
         dist_cost = _read_num(
-            answers, ov, "distribution_cost_per_unit_inr", "Distribution cost per unit (₹)", missing, unknown, assumptions
+            answers, ov, "distribution_cost_per_unit_inr", "Distribution cost per unit (₹)", missing, unknown, assumptions, ledger
         )
         labour = _read_num(
-            answers, ov, "labour_cost_monthly_inr", "Monthly labour cost (₹)", missing, unknown, assumptions
+            answers, ov, "labour_cost_monthly_inr", "Monthly labour cost (₹)", missing, unknown, assumptions, ledger
         )
         opex = _read_num(
-            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed factory overhead (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed factory overhead (₹)", missing, unknown, assumptions, ledger
         )
         marketing = _read_num(
-            answers, ov, "monthly_marketing_budget_inr", "Monthly sales & marketing budget (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_marketing_budget_inr", "Monthly sales & marketing budget (₹)", missing, unknown, assumptions, ledger
         )
         norm.workers_count = _read_num(
-            answers, ov, "workers_count", "Production workers", missing, unknown, assumptions, required=False
+            answers, ov, "workers_count", "Production workers", missing, unknown, assumptions, ledger, required=False
         )
 
         norm.upfront_capex_inr = machinery
@@ -248,28 +328,28 @@ def extract_normalized_inputs(
     elif model == "Marketplace":
         norm.unit_label = "transaction"
         aov = _read_num(
-            answers, ov, "avg_transaction_value_inr", "Average transaction value (₹)", missing, unknown, assumptions
+            answers, ov, "avg_transaction_value_inr", "Average transaction value (₹)", missing, unknown, assumptions, ledger
         )
         comm_pct = _read_num(
-            answers, ov, "commission_pct", "Commission percentage (%)", missing, unknown, assumptions
+            answers, ov, "commission_pct", "Commission percentage (%)", missing, unknown, assumptions, ledger
         )
         txns = _read_num(
-            answers, ov, "monthly_transactions", "Monthly transaction volume", missing, unknown, assumptions
+            answers, ov, "monthly_transactions", "Monthly transaction volume", missing, unknown, assumptions, ledger
         )
         gw_pct = _read_num(
-            answers, ov, "payment_gateway_fee_pct", "Payment gateway/ops fee (%)", missing, unknown, assumptions
+            answers, ov, "payment_gateway_fee_pct", "Payment gateway/ops fee (%)", missing, unknown, assumptions, ledger
         )
         dev_cost = _read_num(
-            answers, ov, "development_cost_upfront_inr", "Upfront platform build cost (₹)", missing, unknown, assumptions
+            answers, ov, "development_cost_upfront_inr", "Upfront platform build cost (₹)", missing, unknown, assumptions, ledger
         )
         marketing = _read_num(
-            answers, ov, "monthly_marketing_budget_inr", "Monthly acquisition budget (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_marketing_budget_inr", "Monthly acquisition budget (₹)", missing, unknown, assumptions, ledger
         )
         opex = _read_num(
-            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed operating expenses (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed operating expenses (₹)", missing, unknown, assumptions, ledger
         )
         buyers = _read_num(
-            answers, ov, "active_buyers_count", "Active monthly buyers", missing, unknown, assumptions, required=False
+            answers, ov, "active_buyers_count", "Active monthly buyers", missing, unknown, assumptions, ledger, required=False
         )
 
         norm.avg_transaction_value_inr = aov
@@ -311,28 +391,28 @@ def extract_normalized_inputs(
     elif model == "Service-based":
         norm.unit_label = "client engagement"
         norm.selling_price_per_unit_inr = _read_num(
-            answers, ov, "service_price_inr", "Price per service (₹)", missing, unknown, assumptions
+            answers, ov, "service_price_inr", "Price per service (₹)", missing, unknown, assumptions, ledger
         )
         norm.monthly_volume_units = _read_num(
-            answers, ov, "monthly_clients", "Monthly clients", missing, unknown, assumptions
+            answers, ov, "monthly_clients", "Monthly clients", missing, unknown, assumptions, ledger
         )
         norm.variable_cost_per_unit_inr = _read_num(
-            answers, ov, "cost_per_service_inr", "Direct cost per service (₹)", missing, unknown, assumptions
+            answers, ov, "cost_per_service_inr", "Direct cost per service (₹)", missing, unknown, assumptions, ledger
         )
         payroll = _read_num(
-            answers, ov, "monthly_payroll_inr", "Monthly staff payroll (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_payroll_inr", "Monthly staff payroll (₹)", missing, unknown, assumptions, ledger
         )
         opex = _read_num(
-            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed overhead (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed overhead (₹)", missing, unknown, assumptions, ledger
         )
         marketing = _read_num(
-            answers, ov, "monthly_marketing_budget_inr", "Monthly marketing budget (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_marketing_budget_inr", "Monthly marketing budget (₹)", missing, unknown, assumptions, ledger
         )
         norm.client_retention_months = _read_num(
-            answers, ov, "client_retention_months", "Client retention (months)", missing, unknown, assumptions
+            answers, ov, "client_retention_months", "Client retention (months)", missing, unknown, assumptions, ledger
         )
         norm.workers_count = _read_num(
-            answers, ov, "employee_count", "Delivery staff count", missing, unknown, assumptions, required=False
+            answers, ov, "employee_count", "Delivery staff count", missing, unknown, assumptions, ledger, required=False
         )
 
         norm.upfront_capex_inr = 0.0
@@ -358,25 +438,25 @@ def extract_normalized_inputs(
     else:
         norm.unit_label = "order/unit"
         norm.selling_price_per_unit_inr = _read_num(
-            answers, ov, "selling_price_per_unit_inr", "Selling price / AOV (₹)", missing, unknown, assumptions
+            answers, ov, "selling_price_per_unit_inr", "Selling price / AOV (₹)", missing, unknown, assumptions, ledger
         )
         norm.monthly_volume_units = _read_num(
-            answers, ov, "expected_monthly_units", "Expected monthly volume", missing, unknown, assumptions
+            answers, ov, "expected_monthly_units", "Expected monthly volume", missing, unknown, assumptions, ledger
         )
         norm.variable_cost_per_unit_inr = _read_num(
-            answers, ov, "variable_cost_per_unit_inr", "Variable cost per unit (₹)", missing, unknown, assumptions
+            answers, ov, "variable_cost_per_unit_inr", "Variable cost per unit (₹)", missing, unknown, assumptions, ledger
         )
         norm.upfront_capex_inr = _read_num(
-            answers, ov, "upfront_setup_cost_inr", "Upfront setup cost (₹)", missing, unknown, assumptions
+            answers, ov, "upfront_setup_cost_inr", "Upfront setup cost (₹)", missing, unknown, assumptions, ledger
         )
         opex = _read_num(
-            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed expenses (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_operating_expenses_inr", "Monthly fixed expenses (₹)", missing, unknown, assumptions, ledger
         )
         marketing = _read_num(
-            answers, ov, "monthly_marketing_budget_inr", "Monthly marketing budget (₹)", missing, unknown, assumptions
+            answers, ov, "monthly_marketing_budget_inr", "Monthly marketing budget (₹)", missing, unknown, assumptions, ledger
         )
         norm.repeat_orders = _read_num(
-            answers, ov, "repeat_orders_per_customer", "Lifetime repeat orders per customer", missing, unknown, assumptions
+            answers, ov, "repeat_orders_per_customer", "Lifetime repeat orders per customer", missing, unknown, assumptions, ledger
         )
 
         norm.monthly_marketing_budget_inr = marketing
@@ -395,22 +475,22 @@ def extract_normalized_inputs(
 
     # Qualitative readiness fields (optional)
     norm.estimated_tam_inr = _read_num(
-        answers, ov, "estimated_tam_inr", "Estimated target market size (₹)", missing, unknown, assumptions, required=False
+        answers, ov, "estimated_tam_inr", "Estimated target market size (₹)", missing, unknown, assumptions, ledger, required=False
     )
     norm.competitor_count = _read_num(
-        answers, ov, "competitor_count", "Direct competitor count", missing, unknown, assumptions, required=False
+        answers, ov, "competitor_count", "Direct competitor count", missing, unknown, assumptions, ledger, required=False
     )
     norm.differentiation_strength = _read_num(
-        answers, ov, "differentiation_strength", "Differentiation strength", missing, unknown, assumptions, required=False
+        answers, ov, "differentiation_strength", "Differentiation strength", missing, unknown, assumptions, ledger, required=False
     )
     norm.founder_experience_years = _read_num(
-        answers, ov, "founder_domain_experience_years", "Founder experience (years)", missing, unknown, assumptions, required=False
+        answers, ov, "founder_domain_experience_years", "Founder experience (years)", missing, unknown, assumptions, ledger, required=False
     )
     norm.technical_readiness = _read_num(
-        answers, ov, "technical_readiness", "Technical readiness (1-5)", missing, unknown, assumptions, required=False
+        answers, ov, "technical_readiness", "Technical readiness (1-5)", missing, unknown, assumptions, ledger, required=False
     )
     norm.regulatory_complexity = _read_num(
-        answers, ov, "regulatory_complexity", "Regulatory complexity (1-5)", missing, unknown, assumptions, required=False
+        answers, ov, "regulatory_complexity", "Regulatory complexity (1-5)", missing, unknown, assumptions, ledger, required=False
     )
 
     # Apply generic sensitivity overrides if supplied (e.g. from Financial Analysis / Scenario Simulator)

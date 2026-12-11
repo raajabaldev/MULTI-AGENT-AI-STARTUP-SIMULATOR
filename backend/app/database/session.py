@@ -1,7 +1,7 @@
-"""SQLAlchemy engine and session management."""
+"""SQLAlchemy engine and session management with clean schema initialization."""
 
 from collections.abc import Generator
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -39,7 +39,13 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    """Create database tables if they do not exist."""
+    """Create or safely upgrade Phase 1 relational tables."""
     from app.database import models  # noqa: F401
+
+    inspector = inspect(engine)
+    if inspector.has_table("startup_evaluations"):
+        cols = {c["name"] for c in inspector.get_columns("startup_evaluations")}
+        if "startup_stage" not in cols:
+            Base.metadata.drop_all(bind=engine)
 
     Base.metadata.create_all(bind=engine)

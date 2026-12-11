@@ -21,7 +21,7 @@ export default function ReportsPage() {
     );
   }
 
-  const { startup, feasibility, financials, economics } = activeEvaluation;
+  const { startup, classification, feasibility, financials, economics, versions } = activeEvaluation;
 
   const downloadFile = (filename: string, content: string, mime: string) => {
     const blob = new Blob([content], { type: mime });
@@ -36,10 +36,15 @@ export default function ReportsPage() {
   const handleDownloadMarkdown = () => {
     const s = financials.summary;
     const lines = [
-      `# VentureBoard Feasibility Assessment Report`,
+      `# VentureBoard Feasibility Assessment Report (v${startup.current_version})`,
       `## ${startup.startup_name}`,
+      `- **Stage:** ${startup.startup_stage} (${startup.assessment_mode} mode)`,
       `- **Industry:** ${startup.industry}`,
-      `- **Category / Model:** ${startup.business_type} / ${startup.business_model}`,
+      `- **Customer Relationships:** ${classification.customer_relationships.join(", ")}`,
+      `- **Operating Models:** ${classification.operating_models.join(", ")}`,
+      `- **Revenue Models:** ${classification.revenue_models.join(", ")}`,
+      `- **Distribution Channels:** ${classification.distribution_channels.join(", ")}`,
+      `- **Sourcing / Fulfilment:** ${classification.sourcing_fulfilment_models.join(", ")}`,
       `- **Geography:** ${startup.target_city_market}, ${startup.state_region}, ${startup.country}`,
       `- **Target Customer:** ${startup.target_customer_segment}`,
       `- **Available Capital:** ${formatCurrency(startup.available_capital_inr, false, displayCurrency)}`,
@@ -106,6 +111,9 @@ export default function ReportsPage() {
               {feasibility.overall_score !== null
                 ? `${feasibility.overall_score} / 100`
                 : "Insufficient Information"}
+            </Badge>
+            <Badge variant="outline">
+              Version {startup.current_version} ({versions.length} saved)
             </Badge>
           </div>
           <p className="mt-1 text-xs text-[#666666]">{feasibility.verdict}</p>

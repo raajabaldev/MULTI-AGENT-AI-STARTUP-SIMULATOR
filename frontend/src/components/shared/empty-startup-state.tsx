@@ -9,7 +9,7 @@ import { useWorkspace } from "@/components/layout/app-shell";
 
 export function EmptyStartupState({
   title = "Welcome to VentureBoard",
-  message = "You haven't evaluated a startup yet. Submit your first business idea to begin.",
+  message = "You haven't evaluated a startup yet. Create your first evaluation to begin.",
 }: {
   title?: string;
   message?: string;

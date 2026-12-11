@@ -319,6 +319,68 @@ export default function FinancialAnalysisPage() {
         </CardContent>
       </Card>
 
+      {/* Evidence & Assumption Ledger */}
+      <Card>
+        <CardHeader className="border-b border-[#EDF1F5] pb-3">
+          <CardTitle>Evidence &amp; Assumption Ledger</CardTitle>
+          <CardDescription>
+            Tracks value, unit, information status (USER-PROVIDED, AI-ESTIMATED, UNKNOWN), method,
+            and confidence for every input variable
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="px-0 pb-0">
+          {financials.evidence_ledger.length === 0 ? (
+            <div className="p-5 text-xs text-[#666666]">
+              No evidence entries recorded yet.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-5">Variable</TableHead>
+                  <TableHead>Value / Unit</TableHead>
+                  <TableHead>Information Status</TableHead>
+                  <TableHead>Method &amp; Source</TableHead>
+                  <TableHead className="pr-5 text-right">Confidence</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {financials.evidence_ledger.map((e, idx) => (
+                  <TableRow key={`${e.variable_key}-${idx}`}>
+                    <TableCell className="pl-5 font-medium">{e.label}</TableCell>
+                    <TableCell className="tabular-nums font-semibold">
+                      {e.value_display} {e.unit}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          e.info_status === "USER-PROVIDED" || e.info_status === "EXTERNALLY VERIFIED"
+                            ? "positive"
+                            : e.info_status === "AI-ESTIMATED"
+                              ? "warning"
+                              : "outline"
+                        }
+                      >
+                        {e.info_status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-[#666666]">
+                      <div>
+                        <strong>{e.method}</strong> · {e.source_name || "—"}
+                      </div>
+                      <div className="text-[11px]">{e.key_assumptions}</div>
+                    </TableCell>
+                    <TableCell className="pr-5 text-right">
+                      <Badge variant="outline">{e.confidence}</Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Transparent Assumptions Register */}
       <Card>
         <CardHeader className="border-b border-[#EDF1F5] pb-3">

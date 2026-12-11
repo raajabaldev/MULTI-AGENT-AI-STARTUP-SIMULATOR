@@ -566,6 +566,7 @@ def compute_financial_analysis(
         "quarterly_cash_flow": quarterly_cash_flow,
         "cost_distribution": cost_distribution,
         "assumptions_register": assumptions,
+        "evidence_ledger": inputs.ledger_entries,
         "missing_inputs": list(dict.fromkeys(inputs.missing_inputs)),
         "unknown_inputs": list(dict.fromkeys(inputs.unknown_inputs)),
     }

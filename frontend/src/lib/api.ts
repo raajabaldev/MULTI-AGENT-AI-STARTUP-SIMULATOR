@@ -1,8 +1,9 @@
 import type {
   AdaptiveQuestion,
-  ClassificationOption,
-  ClassificationSuggestion,
+  BusinessClassification,
+  ClassificationMetadata,
   EvaluationBundle,
+  IdeaClassificationResult,
   QuestionAnswerValue,
   QuestionnaireSummary,
   StartupListItem,
@@ -32,7 +33,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
           .join("; ");
       }
     } catch {
-      // ignore non-JSON error bodies
+      // ignore
     }
     throw new Error(detail);
   }
@@ -46,18 +47,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const ventureApi = {
   health: () => request<{ status: string; service: string; default_currency: string }>("/health"),
 
-  getClassificationMetadata: () =>
-    request<{
-      business_types: ClassificationOption[];
-      business_models: ClassificationOption[];
-    }>("/metadata/classifications"),
+  getClassificationMetadata: () => request<ClassificationMetadata>("/metadata/classifications"),
 
-  suggestClassification: (payload: {
+  classifyIdea: (payload: {
     business_idea: string;
-    target_customer_segment: string;
-    offering_type: string;
+    problem_statement: string;
+    intended_customers: string;
+    target_geography: string;
   }) =>
-    request<ClassificationSuggestion>("/metadata/suggest-classification", {
+    request<IdeaClassificationResult>("/metadata/classify-idea", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -65,21 +63,30 @@ export const ventureApi = {
   listStartups: () => request<{ items: StartupListItem[]; count: number }>("/startups"),
 
   createStartup: (payload: {
-    startup_name: string;
+    startup_name?: string;
     business_idea: string;
-    industry: string;
-    country: string;
-    state_region: string;
+    problem_statement?: string;
+    intended_customers?: string;
     target_city_market: string;
-    offering_type: "Product" | "Service" | "Hybrid";
-    target_customer_segment: string;
-    business_type: "B2B" | "B2C" | "B2B2C" | "C2C";
-    business_model: string;
+    state_region?: string;
+    country?: string;
+    startup_stage: string;
+    assessment_mode: "quick" | "detailed";
+    budget_status: "known" | "not_sure";
     available_capital_inr: number | null;
-    launch_timeline: string;
+    launch_timeline?: string;
+    industry?: string;
+    offering_type?: string;
+    classification?: Partial<BusinessClassification>;
   }) =>
     request<EvaluationBundle>("/startups", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateClassification: (startupId: string, payload: Partial<BusinessClassification>) =>
+    request<EvaluationBundle>(`/startups/${startupId}/classification`, {
+      method: "PUT",
       body: JSON.stringify(payload),
     }),
 
@@ -93,29 +100,49 @@ export const ventureApi = {
   deleteStartup: (startupId: string) =>
     request<void>(`/startups/${startupId}`, { method: "DELETE" }),
 
-  getQuestionnaire: (startupId: string) =>
+  getQuestionnaire: (startupId: string, mode?: "quick" | "detailed") =>
     request<{
       startup_id: string;
       startup_name: string;
       business_type: string;
       business_model: string;
+      primary_engine_model: string;
+      startup_stage: string;
+      assessment_mode: "quick" | "detailed";
+      classification: BusinessClassification;
       questions: AdaptiveQuestion[];
       answers: Record<string, QuestionAnswerValue>;
       summary: QuestionnaireSummary;
-    }>(`/startups/${startupId}/questionnaire`),
+    }>(`/startups/${startupId}/questionnaire${mode ? `?mode=${mode}` : ""}`),
 
   saveQuestionnaire: (
     startupId: string,
     answers: Record<string, QuestionAnswerValue>,
-    markCompleted: boolean
+    markCompleted: boolean,
+    assessmentMode?: "quick" | "detailed"
   ) =>
     request<EvaluationBundle & { questions: AdaptiveQuestion[] }>(
       `/startups/${startupId}/questionnaire`,
       {
         method: "PUT",
-        body: JSON.stringify({ answers, mark_completed: markCompleted }),
+        body: JSON.stringify({
+          answers,
+          mark_completed: markCompleted,
+          assessment_mode: assessmentMode,
+        }),
       }
     ),
+
+  researchMissingQuestions: (startupId: string, questionId?: string) =>
+    request<
+      EvaluationBundle & {
+        questions: AdaptiveQuestion[];
+        research_applied: { question_id: string; estimated_value: unknown; rationale: string }[];
+      }
+    >(`/startups/${startupId}/questionnaire/research`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId ?? null }),
+    }),
 
   recalculateFinancials: (
     startupId: string,

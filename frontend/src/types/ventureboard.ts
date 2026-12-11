@@ -6,22 +6,58 @@ export type DataProvenance =
   | "external_source"
   | "demo_data";
 
+export type EvidenceStatus =
+  | "USER-PROVIDED"
+  | "EXTERNALLY VERIFIED"
+  | "RESEARCHED ESTIMATE"
+  | "AI-ESTIMATED"
+  | "CALCULATED"
+  | "UNKNOWN"
+  | "RESEARCH_REQUESTED";
+
 export interface ClassificationOption {
   value: string;
   label: string;
   description: string;
 }
 
-export interface ClassificationSuggestion {
-  suggested_business_type: "B2B" | "B2C" | "B2B2C" | "C2C";
-  business_type_reason: string;
-  suggested_business_model: string;
-  business_model_reason: string;
+export interface ClassificationMetadata {
+  customer_relationships: ClassificationOption[];
+  operating_models: string[];
+  revenue_models: string[];
+  distribution_channels: string[];
+  sourcing_fulfilment_models: string[];
+  startup_stages: ClassificationOption[];
+}
+
+export interface BusinessClassification {
+  customer_relationships: string[];
+  operating_models: string[];
+  revenue_models: string[];
+  distribution_channels: string[];
+  sourcing_fulfilment_models: string[];
+  primary_engine_model: string;
+  confirmed_by_user: boolean;
+  classification_source: string;
+  notes: string[];
+}
+
+export interface IdeaClassificationResult extends BusinessClassification {
+  industry: string;
+  offering_type: string;
+  target_market: string;
+  possible_customer_segments: string[];
+  problem_summary: string;
+  value_proposition: string;
+  extracted_budget_inr: number | null;
 }
 
 export interface QuestionAnswerValue {
   value: string | number | boolean | null;
+  answer_text?: string | null;
   is_unknown: boolean;
+  research_requested?: boolean;
+  status?: EvidenceStatus;
   note?: string | null;
 }
 
@@ -29,54 +65,75 @@ export interface AdaptiveQuestion {
   id: string;
   section: string;
   label: string;
-  input_type: "currency_inr" | "number" | "percentage" | "boolean" | "select";
+  why_it_matters: string;
+  input_type: "currency_inr" | "number" | "percentage" | "boolean" | "select" | "text";
   unit: string;
   explanation: string;
+  priority_rank: number;
+  quick_mode_include: boolean;
   required_for_core_math: boolean;
   allow_unknown: boolean;
+  allow_research: boolean;
+  allow_natural_language: boolean;
   min_value: number | null;
   max_value: number | null;
   options: string[] | null;
+  suggested_answers: string[] | null;
   depends_on: { question_id: string; equals: unknown } | null;
   placeholder: string;
 }
 
 export interface QuestionnaireSummary {
+  assessment_mode: "quick" | "detailed";
+  startup_stage: string;
   total_questions: number;
   answered_count: number;
+  estimated_count: number;
   unknown_count: number;
+  research_requested_count: number;
   missing_required_count: number;
   completion_pct: number;
+  information_completeness_pct: number;
+  evidence_quality_pct: number;
+  research_coverage_pct: number;
   core_math_coverage_pct: number;
   missing_required: { id: string; label: string; unit: string }[];
   unknown_fields: { id: string; label: string; unit: string }[];
+  research_requested_fields: { id: string; label: string; unit: string }[];
+  estimated_fields: { id: string; label: string; unit: string }[];
   validation_errors: { id: string; message: string }[];
   warnings: string[];
-  sufficient_for_full_assessment: boolean;
+  sufficient_for_preliminary_evaluation: boolean;
 }
 
 export interface StartupRecord {
   id: string;
   startup_name: string;
   business_idea: string;
+  problem_statement: string;
   industry: string;
   country: string;
   state_region: string;
   target_city_market: string;
-  offering_type: "Product" | "Service" | "Hybrid";
+  offering_type: string;
   target_customer_segment: string;
-  business_type: "B2B" | "B2C" | "B2B2C" | "C2C";
+  business_type: string;
   business_model: string;
+  startup_stage: string;
+  assessment_mode: "quick" | "detailed";
+  budget_status: string;
   available_capital_inr: number | null;
   launch_timeline: string;
   questionnaire_answers: Record<string, QuestionAnswerValue>;
   questionnaire_completed: boolean;
+  current_version: number;
   is_demo: boolean;
   created_at: string;
   updated_at: string;
 }
 
 export interface StartupListItem extends StartupRecord {
+  classification: BusinessClassification;
   summary: {
     overall_score: number | null;
     overall_status: string;
@@ -84,6 +141,9 @@ export interface StartupListItem extends StartupRecord {
     annual_revenue_inr: number | null;
     recommended_capital_inr: number | null;
     completion_pct: number;
+    information_completeness_pct: number;
+    evidence_quality_pct: number;
+    research_coverage_pct: number;
   };
 }
 
@@ -187,6 +247,19 @@ export interface FinancialSummary {
   arr_inr: number | null;
 }
 
+export interface EvidenceLedgerEntry {
+  variable_key: string;
+  label: string;
+  value_display: string;
+  numeric_value: number | null;
+  unit: string;
+  info_status: EvidenceStatus;
+  method: string;
+  source_name: string;
+  key_assumptions: string;
+  confidence: string;
+}
+
 export interface FinancialAnalysis {
   currency: string;
   locale: string;
@@ -221,6 +294,7 @@ export interface FinancialAnalysis {
     source: string;
     note: string;
   }[];
+  evidence_ledger: EvidenceLedgerEntry[];
   missing_inputs: string[];
   unknown_inputs: string[];
 }
@@ -256,10 +330,23 @@ export interface FeasibilityAssessment {
 
 export interface EvaluationBundle {
   startup: StartupRecord;
+  classification: BusinessClassification;
+  profile: {
+    problem_summary: string;
+    value_proposition: string;
+    possible_customer_segments: string[];
+    extracted_hints: Record<string, unknown>;
+  };
   questionnaire_summary: QuestionnaireSummary;
   economics: EconomicsAnalysis;
   financials: FinancialAnalysis;
   feasibility: FeasibilityAssessment;
   scoring_weights: Record<string, number>;
   display_currency: "INR" | "USD";
+  versions: {
+    version_number: number;
+    note: string;
+    snapshot_summary: Record<string, unknown>;
+    created_at: string;
+  }[];
 }
